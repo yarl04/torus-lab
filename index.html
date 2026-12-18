@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Torus Lab — Wasm, Wasm SIMD и TypeScript</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='16' rx='13' ry='9' fill='none' stroke='%233455ef' stroke-width='6' transform='rotate(-38 16 16)'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="37" height="37" viewBox="0 0 40 40" class="logo" aria-hidden="true">
+        <g transform="rotate(-40 20 20)" fill="none" stroke="currentColor" stroke-width="2.1">
+          <ellipse cx="20" cy="16" rx="17.5" ry="10"/>
+          <ellipse cx="20" cy="20" rx="17.5" ry="10"/>
+          <ellipse cx="20" cy="24" rx="17.5" ry="10"/>
+        </g>
+      </svg>
+      Torus Lab
+    </div>
+    <div class="engine-tools">
+      <div id="engines" role="group" aria-label="Рендерер">
+        <button data-engine="wasm" aria-pressed="true" title="Скалярный WebAssembly"><span class="mark wasm"></span>Wasm</button>
+        <button data-engine="simd" aria-pressed="false" title="WebAssembly SIMD, четыре пикселя за шаг" disabled><span class="mark simd"></span>Wasm SIMD</button>
+        <button data-engine="ts" aria-pressed="false"><span class="mark ts"></span>TypeScript</button>
+      </div>
+      <div id="threads" role="group" aria-label="Поток рендеринга">
+        <button data-thread="main" aria-pressed="true">Основной поток</button>
+        <button data-thread="worker" id="worker-mode" aria-pressed="false" disabled>Web Worker</button>
+      </div>
+      <button id="compare" title="Запустить сравнение на одинаковых кадрах" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m5 7H2" stroke-width="2.2"/></svg>
+        Сравнить
+      </button>
+      <button id="last-result" class="icon" title="Последний результат" aria-label="Последний результат" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
+      </button>
+    </div>
+    <button id="about" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+      Как это работает
+    </button>
+  </header>
+  <main>
+    <section id="stage" aria-label="Интерактивная модель">
+      <canvas id="torus" tabindex="0" aria-label="Полноторие. Перетаскивайте мышью или используйте стрелки, чтобы поворачивать модель. Пробел переключает паузу."></canvas>
+      <canvas id="worker-canvas" hidden tabindex="0" aria-label="Полноторие. Перетаскивайте мышью или используйте стрелки, чтобы поворачивать модель. Пробел переключает паузу."></canvas>
+      <div class="telemetry" aria-label="Текущая производительность">
+        <div><span class="metric-title"><i id="state"></i><span id="engine-label">Wasm</span></span><b id="fps">— FPS</b></div>
+        <div><span class="metric-title">Кадр</span><b id="timing">— мс</b></div>
+        <div><span class="metric-title">p95</span><b id="p95">— мс</b></div>
+        <div><span class="metric-title">Буферы</span><b id="memory">— МиБ</b></div>
+      </div>
+      <div class="actions">
+        <button id="shot" class="icon" title="Сохранить кадр в PNG" aria-label="Сохранить кадр в PNG">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V8q0-1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>
+        </button>
+        <button id="expand" class="icon" title="Развернуть модель" aria-label="Развернуть модель" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="corners" d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+        </button>
+      </div>
+      <svg id="axes" width="104" height="104" viewBox="-52 -52 104 104" aria-hidden="true">
+        <g fill="#e45949"><line stroke="currentColor"/><text>X</text></g>
+        <g fill="#0b9769"><line stroke="currentColor"/><text>Y</text></g>
+        <g fill="#3454ec"><line stroke="currentColor"/><text>Z</text></g>
+        <circle r="3" fill="#758195"/>
+      </svg>
+      <div class="switch" role="group" aria-label="Режим отображения">
+        <button class="view" aria-pressed="true" data-view="0">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6.5 12A5.5 5.5 0 0 1 12 6.5M7 19c6 0 12-6 12-12"/></svg>
+          Объём
+        </button>
+        <button class="view" aria-pressed="false" data-view="1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6q7 4 14 0M5 18q7-4 14 0"/></svg>
+          Сетка
+        </button>
+        <button class="view" aria-pressed="false" data-view="2">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10-6 4 10 6 10-6-6-4M12 14V3m-4 4 4-4 4 4"/></svg>
+          Нормали
+        </button>
+      </div>
+      <div id="progress" hidden>
+        <div><strong id="benchmark-name"></strong><span id="benchmark-phase"></span></div>
+        <progress id="progress-bar" aria-label="Ход сравнения" max="100" value="0"></progress>
+        <button id="stop" type="button">Отмена</button>
+      </div>
+      <p id="notice" role="status" hidden></p>
+      <p id="error" role="alert" hidden></p>
+    </section>
+    <aside aria-labelledby="heading">
+      <div class="title-row">
+        <h1 id="heading">Полноторие</h1>
+        <button class="icon" id="reset" title="Сбросить параметры" aria-label="Сбросить параметры">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6"/></svg>
+        </button>
+      </div>
+      <div class="group" id="geometry">
+        <fieldset>
+          <legend>Цвет модели</legend>
+          <div class="palette">
+            <input type="radio" name="color" value="0" aria-label="Синий" title="Синий" checked>
+            <input type="radio" name="color" value="1" aria-label="Оранжевый" title="Оранжевый">
+            <input type="radio" name="color" value="2" aria-label="Бирюзовый" title="Бирюзовый">
+            <input type="radio" name="color" value="3" aria-label="Графитовый" title="Графитовый">
+          </div>
+        </fieldset>
+        <div class="slider">
+          <label for="radius">Радиус трубки</label><output id="r-value" for="radius"></output>
+          <input type="range" id="radius" min="0.15" max="0.80" value="0.42" step="0.01">
+        </div>
+        <div class="slider">
+          <label for="cut">Угол выреза</label><output id="c-value" for="cut"></output>
+          <input type="range" id="cut" min="0" max="300" step="1" value="0">
+        </div>
+      </div>
+      <div class="group" id="motion">
+        <div class="slider">
+          <label for="speed">Скорость вращения</label><output id="s-value" for="speed"></output>
+          <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1">
+        </div>
+        <div class="playback">
+          <button id="play" aria-keyshortcuts="Space">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" fill="currentColor" stroke="none"/></svg>
+            <span id="play-label">Пауза</span>
+          </button>
+          <button class="icon" id="step" title="Пауза и шаг на 1/60 секунды" aria-label="Пауза и шаг на 1/60 секунды">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 10 7-10 7zM19 5v14"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="stats">
+        <div><label for="scope">Сравнение</label>
+          <select id="scope" title="Какие режимы запускать по кнопке «Сравнить»">
+            <option value="all">Все режимы</option>
+            <option value="pair">Wasm и SIMD</option>
+          </select>
+        </div>
+        <div><label for="resolution">Разрешение</label>
+          <select id="resolution">
+            <option value="480">480 × 480</option>
+            <option value="720" selected>720 × 720</option>
+            <option value="960">960 × 960</option>
+            <option value="1280">1280 × 1280</option>
+          </select>
+        </div>
+        <div><span>Треугольники</span><span class="mono" id="tris">—</span></div>
+        <div><span>Буфер RGBA</span><span class="mono" id="bytes">—</span></div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="results" aria-labelledby="results-title">
+    <div class="title-row">
+      <h2 id="results-title">Сравнение производительности</h2>
+      <button class="icon" id="dismiss" aria-label="Закрыть результаты" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <p id="configuration"></p>
+    <div id="result-threads" role="group" aria-label="Поток в таблице"></div>
+    <div id="speedup" hidden></div>
+    <table aria-label="Показатели производительности по движкам">
+      <thead id="columns"></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="reserve">Wasm резервирует буферы под 1280 × 1280. TypeScript выделяет их под выбранное разрешение.</p>
+    <div class="chart-title"><strong>Время кадра</strong><span id="sample-size"></span></div>
+    <div class="chart-tools">
+      <select id="chart-pair" aria-label="Режимы на графике"></select>
+      <div class="legend">
+        <span><i class="mark wasm"></i><span id="series-a"></span></span>
+        <span><i class="mark ts"></i><span id="series-b"></span></span>
+      </div>
+    </div>
+    <div class="chart">
+      <div><span id="plot-max"></span><span>0</span></div>
+      <svg viewBox="0 0 560 92" preserveAspectRatio="none" role="img" aria-label="Время расчёта и вывода одинаковых кадров. Синяя линия обозначает WebAssembly, бирюзовая — TypeScript.">
+        <path d="M0 4H560M0 46H560M0 88H560M280 4V88" stroke="#d7deee" stroke-dasharray="3,3"/>
+        <polyline id="trace-a" fill="none" stroke="#3053ed" />
+        <polyline id="trace-b" fill="none" stroke="#009780" />
+      </svg>
+    </div>
+    <details>
+      <summary>Как читать результаты</summary>
+      <p id="method"></p>
+      <p>Коэффициент SIMD равен среднему времени скалярного рендеринга, делённому на среднее время SIMD в том же потоке. Значение выше 1× означает ускорение. Процент показывает изменение времени относительно обычного Wasm. Вывод в Canvas в коэффициент не входит.</p>
+      <p>В таблице приведены средние значения времени и 95-е процентили. Кадр включает расчёт и вызов <code>putImageData</code>. Рендеринг учитывает только расчёт. Интервал измеряется между началами соседних вызовов анимации. FPS равен 1000, делённым на средний интервал в миллисекундах.</p>
+      <p>p95 — время, за которое укладывается как минимум 95% измерений. Для FPS предпочтительно большее значение, для остальных показателей — меньшее. Одного прогона недостаточно, чтобы подтвердить небольшую разницу.</p>
+      <p><b>p95 таймера UI</b> показывает, на сколько миллисекунд опаздывал таймер основного потока сверх заданных 8 мс. Это косвенная оценка занятости окна. Она не измеряет время от клика до показа кадра.</p>
+      <p>Интервалы и FPS измеряются внутри выбранного потока. Время передачи сообщений и фактический показ кадра на дисплее отдельно не замеряются.</p>
+      <p>Память учитывает массивы цвета, глубины, вершин и углов. Код, служебные объекты, память Canvas и остальная вкладка в неё не входят. При работе Worker у него и у окна отдельные экземпляры рендереров. Каждая ячейка учитывает только буферы выбранного движка в одном потоке.</p>
+      <p id="memory-note"></p>
+    </details>
+    <div class="result-buttons">
+      <button id="csv">Скачать CSV</button>
+      <button id="again">Сравнить ещё раз</button>
+    </div>
+  </dialog>
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="title-row">
+      <h2 id="help-title">Как это работает</h2>
+      <button class="icon" id="close" aria-label="Закрыть" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <h3>01 &nbsp; Три варианта рендеринга</h3>
+    <p>Wasm и Wasm SIMD собираются из одного кода на C. TypeScript запускает независимую реализацию на JavaScript. При переключении ракурс и настройки сохраняются.</p>
+    <p>Полноторие получается при вращении заполненного круга вокруг внешней оси. Радиус траектории центра круга принят за единицу. Измените радиус трубки и угол выреза, чтобы увидеть поперечные сечения.</p>
+    <p>«Основной поток» выполняет расчёт и вывод на Canvas в окне. «Web Worker» передаёт отдельный холст через <code>OffscreenCanvas</code>. Воркер сам запускает анимацию, вычисляет пиксели и выводит их. Интерфейс получает только параметры и статистику.</p>
+    <h3>02 &nbsp; Скалярные и векторные расчёты</h3>
+    <p>Обычный Wasm обрабатывает пиксели по одному. Вариант SIMD параллельно вычисляет положение, глубину и цвет четырёх соседних пикселей с помощью 128-битных векторов. Если в конце строки остаются один, два или три пикселя, их обрабатывает скалярный цикл.</p>
+    <p>Для быстрого теста выберите «Wasm и SIMD» в поле «Сравнение» и нажмите «Сравнить». Обе сборки выполнятся в выбранном потоке. При отсутствии поддержки SIMD этот вариант отключается.</p>
+    <p>Каждый движок строит поверхность из треугольников, поворачивает её и рассчитывает освещение. Буфер глубины позволяет оставить ближайшую к зрителю точку в каждом пикселе.</p>
+    <p>«Сетка» показывает линии параметрической сетки с шагом в четыре ячейки. В режиме «Нормали» красный, зелёный и синий каналы обозначают компоненты X, Y и Z единичной нормали.</p>
+    <h3>03 &nbsp; Производительность</h3>
+    <p>Панель показывает статистику последних 120 завершённых кадров. Смена движка или настроек начинает новый замер. Время кадра включает расчёт изображения и передачу в Canvas. p95 показывает, за какое время выполнено 95% кадров. FPS зависит и от частоты обновления дисплея.</p>
+    <p>Буферы включают выделенные массивы пикселей, глубины, вершин и углов одного движка. Каждый поток хранит свои буферы для быстрого переключения. Итоговое потребление памяти страницы будет больше.</p>
+    <p>Нажмите «Сравнить», чтобы запустить одинаковую последовательность поз во всех доступных сочетаниях движка и потока. Выполняются две серии по 60 кадров на режим с отдельным прогревом. Если браузер не поддерживает OffscreenCanvas в воркере, останется сравнение движков в основном потоке. Не сворачивайте вкладку до окончания теста. Предыдущий результат доступен по кнопке с часами до перезагрузки страницы.</p>
+    <h3>Управление</h3>
+    <p>Потяните модель мышью или пальцем. Для точного поворота выделите холст и нажимайте стрелки. Пробел включает паузу и возобновляет вращение. Кнопка справа от паузы продвигает модель на 1/60 секунды с учётом скорости.</p>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
