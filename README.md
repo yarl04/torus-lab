@@ -26,6 +26,16 @@ npm run dev
 | `npm run preview` | Раздаёт содержимое `dist/` по HTTP |
 | `npm run portable` | Собирает приложение и обновляет отдельный файл `torus-lab.html` |
 
+### Публикация на GitHub Pages
+
+Перед первой публикацией откройте [Settings → Pages](https://github.com/yarl04/torus-lab/settings/pages) и в разделе **Build and deployment → Source** выберите **GitHub Actions**.
+
+[CI / GitHub Pages](.github/workflows/pages.yml) проверяет каждый pull request в `main` и каждый push в эту ветку. Для сборки используются Node.js 24 и Zig 0.14.1. Проверка включает установку зависимостей через `npm ci`, пересборку обоих модулей Wasm, `npm test` и `npm run build`.
+
+На [сайт Torus Lab](https://yarl04.github.io/torus-lab/) попадает только содержимое `dist/` из успешной сборки `main`. Проверки pull request сайт не обновляют.
+
+Для повторной публикации откройте [Actions → CI / GitHub Pages](https://github.com/yarl04/torus-lab/actions/workflows/pages.yml), нажмите **Run workflow** и выберите `main`.
+
 ### Пересборка после правок в C
 
 Использован C11 и компилятор Clang из комплекта Zig 0.14.1. Компилятор можно установить через [дистрибутив Zig](https://ziglang.org/download/) и добавить команду `zig` в PATH. Другой вариант для Linux или macOS с Python 3 — создать виртуальное окружение и установить пакет с той же версией компилятора.
